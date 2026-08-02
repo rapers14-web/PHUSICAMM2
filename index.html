@@ -1,0 +1,627 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Simulador de puntajes - Promoción Horizontal</title>
+  <style>
+    :root{ --bg:#f6f5f9; --card:#ffffff; --muted:#6b6b7a; --accent:#9b2b3b; }
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,'Helvetica Neue',Arial;color:#222}
+    .container{max-width:820px;margin:0 auto;padding:16px;background:var(--bg);min-height:100vh}
+    .app-header{padding:8px 4px}
+    .app-header h1{font-size:20px;margin:0;color:var(--accent)}
+    .firebase-status{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:#4b5563}
+    .firebase-dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+    .firebase-dot.connected{background:#1e5b4f}
+    .firebase-dot.disconnected{background:#c0392b}
+    .app-header img{height:60px;object-fit:contain;filter:brightness(0) invert(1)}
+    .subtitle{margin:4px 0 12px;color:var(--muted);font-size:13px}
+    .card{background:var(--card);border-radius:12px;padding:12px;margin-bottom:12px;box-shadow:0 6px 18px rgba(12,12,20,0.06)}
+    .card label{display:block;font-weight:600;margin-bottom:8px}
+    .card input[type=number], .card select, .card input[type=text]{width:100%;padding:12px;border-radius:10px;border:1px solid #e0dfe3;background:linear-gradient(180deg,#fff,#fbfbfc);font-size:16px;height:48px}
+    .hint{display:block;color:var(--muted);font-size:12px;margin-top:6px}
+    .row{display:flex;gap:12px;align-items:center}
+    .label-small{font-size:12px;color:var(--muted)}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;align-items:center}
+    .results h2{margin:0 0 8px 0}
+    .total-label{font-weight:700}
+    .total-value{font-weight:800;font-size:20px;color:var(--accent);background:linear-gradient(90deg,rgba(155,43,59,0.08),rgba(255,123,149,0.02));padding:8px;border-radius:8px;text-align:right}
+    .footer-note{text-align:center;color:#fff;font-size:12px;margin:0;padding:12px 0;background:#611232}
+    .button-primary{width:100%;background:#1e5b4f;color:#fff;padding:12px 18px;border-radius:10px;border:none;font-weight:700;font-size:16px;cursor:pointer}
+    .button-primary:hover{opacity:0.95}
+    #modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);align-items:center;justify-content:center;padding:20px;z-index:30}
+    #modalContent{max-width:720px;width:100%;background:#fff;border-radius:12px;padding:14px;position:relative;box-shadow:0 10px 30px rgba(0,0,0,0.2)}
+    #modalClose{position:absolute;right:12px;top:12px;border:none;background:transparent;font-size:18px;cursor:pointer}
+    @media(min-width:640px){.container{padding:24px}.app-header h1{font-size:24px}}
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header class="app-header" style="background:#611232;border-radius:16px;padding:18px 16px;margin-bottom:14px;color:#fff">
+      <div style="display:flex;align-items:center;justify-content:center;gap:24px;flex-wrap:wrap;margin-bottom:14px">
+        <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/5/5d/SEP_Logo_%282024%29.png/1280px-SEP_Logo_%282024%29.png" alt="SEP" style="height:48px;object-fit:contain" />
+        <img src="https://educacion.chihuahua.gob.mx/cespd/sites/default/files/field/image/logo_usicamm.png" alt="USICAMM" style="height:90px;object-fit:contain" />
+      </div>
+    </header>
+
+    <section class="card">
+      <h1 style="margin:0 0 8px 0;color:#a57f2c">Simulador de puntajes</h1>
+      <p style="margin:0 0 6px 0;color:#4f4f5a;line-height:1.3">Programa de Promoción Horizontal por niveles con incentivos en Educación Básica.</p>
+      <p style="margin:0;color:#4f4f5a;line-height:1.3;margin-top:4px"><strong id="cycleText">Ciclo Escolar 2026-2027</strong></p>
+    </section>
+
+    <section class="card" id="debugCard" style="display:none;background:#fff6f6;border:1px solid #f5c6c6">
+      <label style="color:#8a1f2b;font-weight:700">Depuración (últimos errores)</label>
+      <div id="debugLog" style="font-size:13px;color:#6b1a1a;max-height:120px;overflow:auto;white-space:pre-wrap"></div>
+    </section>
+
+    <section class="card">
+      <label for="folio">Folio o Nombre (opcional)</label>
+      <input id="folio" type="text" placeholder="Folio o Nombre (opcional)" aria-label="Folio o Nombre opcional" />
+      <div id="folioList" style="display:none;flex-wrap:wrap;gap:8px;margin-top:10px"></div>
+    </section>
+
+    <section class="card">
+      <label for="formacion">Formación profesional <small style="color:var(--muted)"> (máx 15 pts)</small></label>
+      <select id="formacion" aria-label="Formación profesional">
+        <option value="5">Licenciatura</option>
+        <option value="8">Especialidad</option>
+        <option value="10">Maestría</option>
+        <option value="15">Doctorado</option>
+      </select>
+    </section>
+
+    <section class="card">
+      <label for="antiguedad">Antigüedad (años) <small style="color:var(--muted)"> (máx 35 pts)</small></label>
+      <input id="antiguedad" type="number" min="2" max="30" step="1" inputmode="numeric" pattern="[0-9]*" value="2" aria-label="Antigüedad en años" />
+      <small class="hint">Entero entre 2 y 30</small>
+    </section>
+
+    <section class="card">
+      <label for="actualizacion">Actualización y desarrollo profesional (horas) <small style="color:var(--muted)"> (máx 20 pts)</small></label>
+      <input id="actualizacion" type="number" min="20" max="200" step="1" inputmode="numeric" pattern="[0-9]*" value="20" aria-label="Horas de actualización" />
+      <small class="hint">Entero entre 20 y 200</small>
+    </section>
+
+    <section class="card">
+      <label for="aciertos">Aciertos en apreciación de conocimientos y aptitudes <small style="color:var(--muted)"> (máx 30 pts)</small></label>
+      <input id="aciertos" type="number" min="0" max="90" step="1" inputmode="numeric" pattern="[0-9]*" value="0" aria-label="Aciertos de 0 a 90" />
+      <div class="row" style="margin-top:8px">
+        <div>
+          <div class="label-small">Calificación</div>
+          <output id="calificacion">0%</output>
+        </div>
+        <div>
+          <div class="label-small">Puntaje (aciertos)</div>
+          <output id="pts-aciertos">0</output>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <label for="alfabetizacion">Participación en acciones de alfabetización <small style="color:var(--muted)"> (máx 1 pt)</small></label>
+      <select id="alfabetizacion" aria-label="Participación en alfabetización">
+        <option value="0">No</option>
+        <option value="1">Sí</option>
+      </select>
+    </section>
+
+    <section class="card">
+      <label for="incentivo">¿Cuenta con algún incentivo? <small style="color:var(--muted)"> (máx 5 pts)</small></label>
+      <select id="incentivo" aria-label="Cuenta con incentivo">
+        <option value="5">No</option>
+        <option value="0">Sí</option>
+      </select>
+      <small class="hint">(CM, K1, KW, O1)</small>
+    </section>
+
+    <div style="text-align:center;margin:12px 0">
+      <button id="btnSimular" class="button-primary">Simular</button>
+    </div>
+
+    <div id="modal" aria-hidden="true">
+      <div id="modalContent">
+        <button id="modalClose" aria-label="Cerrar">✕</button>
+        <h2 id="modalTitle" style="margin-top:0">Elementos Multifactoriales</h2>
+        <div id="modalGreeting" style="margin-bottom:8px;font-weight:700;display:none"></div>
+        <div id="modalSub" style="margin-bottom:8px;color:var(--muted);display:none">Estos son tus resultados:</div>
+        <div id="resultsPanel">
+          <div class="grid">
+            <div>Formación profesional (máx 15 pts)</div><div id="r-formacion">0</div>
+            <div>Antigüedad (pts) (máx 35 pts)</div><div id="r-antiguedad">0.0000</div>
+            <div>Actualización (pts) (máx 20 pts)</div><div id="r-actualizacion">0.0000</div>
+            <div>Aciertos (pts) (máx 30 pts)</div><div id="r-aciertos">0</div>
+            <div>Alfabetización (máx 1 pt)</div><div id="r-alfabetizacion">0</div>
+            <div>Incentivo (máx 5 pts)</div><div id="r-incentivo">0</div>
+            <div class="total-label">Total estimado</div><div class="total-value" id="r-total">0.0000</div>
+          </div>
+        </div>
+        <div id="adminPanel" style="display:none;max-height:70vh;overflow:auto;margin-top:14px">
+          <div style="margin-bottom:14px">
+            <label for="adminCycle" style="display:block;font-weight:600;margin-bottom:8px">Ciclo Escolar</label>
+            <input id="adminCycle" type="text" style="width:100%;padding:10px;border-radius:10px;border:1px solid #e0dfe3;background:linear-gradient(180deg,#fff,#fbfbfc);font-size:16px;height:48px" />
+            <button id="saveCycleBtn" type="button" class="button-primary" style="margin-top:10px;width:auto;padding:10px 16px">Guardar ciclo</button>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
+            <button id="exportCsvBtn" type="button" class="button-primary" style="width:auto;padding:8px 12px">Exportar Excel</button>
+            <button id="clearRecordsBtn" type="button" class="button-primary" style="width:auto;padding:8px 12px;background:#b91c1c;">Limpiar registros</button>
+          </div>
+          <table style="width:100%;border-collapse:collapse">
+            <thead>
+              <tr>
+                    <th style="text-align:left;padding:8px;border-bottom:1px solid #ddd">Folio</th>
+                    <th style="text-align:left;padding:8px;border-bottom:1px solid #ddd">IP</th>
+                    <th style="text-align:left;padding:8px;border-bottom:1px solid #ddd">Formación</th>
+                    <th style="text-align:left;padding:8px;border-bottom:1px solid #ddd">Antigüedad</th>
+                    <th style="text-align:left;padding:8px;border-bottom:1px solid #ddd">Actualización</th>
+                    <th style="text-align:left;padding:8px;border-bottom:1px solid #ddd">Aciertos</th>
+                    <th style="text-align:left;padding:8px;border-bottom:1px solid #ddd">Alfabetización</th>
+                    <th style="text-align:left;padding:8px;border-bottom:1px solid #ddd">Incentivo</th>
+                    <th style="text-align:left;padding:8px;border-bottom:1px solid #ddd">Total</th>
+                    <th style="text-align:left;padding:8px;border-bottom:1px solid #ddd">Latitud</th>
+                    <th style="text-align:left;padding:8px;border-bottom:1px solid #ddd">Longitud</th>
+                    <th style="text-align:left;padding:8px;border-bottom:1px solid #ddd">Fecha</th>
+              </tr>
+            </thead>
+            <tbody id="adminTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <footer class="footer-note"><img src="https://framework-gb.cdn.gob.mx/gobmx/img/logo_blanco.svg" alt="Gobierno de México" style="max-height:32px;filter:brightness(0) invert(1);" /></footer>
+  </main>
+
+  <script type="module">
+    // Initialize Firebase dynamically to avoid blocking script if imports fail
+    let db = null;
+    let firestoreAPIs = {};
+    let firebaseConnected = false;
+    function setFirebaseStatus(connected){
+      firebaseConnected = !!connected;
+      const el = document.getElementById('firebaseStatus');
+      if(!el) return;
+      const dot = el.querySelector('.firebase-dot');
+      const text = el.querySelector('.firebase-text');
+      if(firebaseConnected){
+        if(dot){ dot.classList.remove('disconnected'); dot.classList.add('connected'); }
+        if(text) text.textContent = 'Firebase: conectado';
+      }else{
+        if(dot){ dot.classList.remove('connected'); dot.classList.add('disconnected'); }
+        if(text) text.textContent = 'Firebase: desconectado';
+      }
+    }
+
+    async function initFirebase(){
+      try{
+        const firebaseAppMod = await import('https://www.gstatic.com/firebasejs/12.17.0/firebase-app.js');
+        const firebaseFsMod = await import('https://www.gstatic.com/firebasejs/12.17.0/firebase-firestore.js');
+        const { initializeApp } = firebaseAppMod;
+        const { getFirestore, collection, doc, setDoc, deleteDoc, getDocs, query, orderBy } = firebaseFsMod;
+        const firebaseConfig = {
+          apiKey: "AIzaSyAXHTPC3Zu0pxoYWfNDSyr3EDVxnS4rNuc",
+          authDomain: "phusicammsim.firebaseapp.com",
+          projectId: "phusicammsim",
+          storageBucket: "phusicammsim.firebasestorage.app",
+          messagingSenderId: "414023827127",
+          appId: "1:414023827127:web:10e3b9c90129a6ede15732"
+        };
+        const app = initializeApp(firebaseConfig);
+        db = getFirestore(app);
+        firestoreAPIs = { collection, doc, setDoc, deleteDoc, getDocs, query, orderBy };
+        console.log('Firebase initialized');
+        setFirebaseStatus(true);
+      }catch(err){
+        console.warn('Firebase initialization failed — continuing without Firestore', err);
+        db = null;
+        setFirebaseStatus(false);
+      }
+    }
+    initFirebase();
+    const el = id => document.getElementById(id);
+
+    // DOM globals will be assigned on DOMContentLoaded
+    let formacion, antiguedad, actualizacion, aciertos, alfabetizacion, incentivo, btnSimular, modal, modalClose, folio;
+    let out = {};
+    let folioList, modalTitle, adminPanel, resultsPanel, cycleText, adminCycle, saveCycleBtn, exportCsvBtn, clearRecordsBtn;
+    let pendingFolio = '';
+
+    window.addEventListener('DOMContentLoaded', async () => {
+      formacion = el('formacion');
+      antiguedad = el('antiguedad');
+      actualizacion = el('actualizacion');
+      aciertos = el('aciertos');
+      alfabetizacion = el('alfabetizacion');
+      incentivo = el('incentivo');
+      btnSimular = el('btnSimular');
+      modal = el('modal');
+      modalClose = el('modalClose');
+      folio = el('folio');
+
+      out = {
+        formacion: el('r-formacion'),
+        antiguedad: el('r-antiguedad'),
+        actualizacion: el('r-actualizacion'),
+        aciertos: el('r-aciertos'),
+        alfabetizacion: el('r-alfabetizacion'),
+        incentivo: el('r-incentivo'),
+        total: el('r-total'),
+        calificacion: el('calificacion'),
+        ptsAciertos: el('pts-aciertos')
+      };
+
+    function clampInt(v, min, max){
+      v = Math.round(Number(v) || 0);
+      if(v < min) return min;
+      if(v > max) return max;
+      return v;
+    }
+
+    function puntosAntiguedad(years){
+      years = clampInt(years, 2, 30);
+      const slope = 25 / 28;
+      return +(10 + (years - 2) * slope).toFixed(4);
+    }
+
+    function puntosActualizacion(hours){
+      hours = clampInt(hours, 20, 200);
+      const slope = 15 / 180;
+      return +(5 + (hours - 20) * slope).toFixed(4);
+    }
+
+    function calcularAciertos(a){
+      a = clampInt(a, 0, 90);
+      const porcentaje = +(a / 90 * 100).toFixed(2);
+      const pts = +(a / 3).toFixed(6);
+      return {porcentaje, pts};
+    }
+
+    function actualizar(){
+      const fPts = Number(formacion.value) || 0;
+      const años = clampInt(antiguedad.value, 2, 30);
+      const horas = clampInt(actualizacion.value, 20, 200);
+      const ac = clampInt(aciertos.value, 0, 90);
+      const alfPts = Number(alfabetizacion.value) || 0;
+      const incPts = Number(incentivo.value) || 0;
+
+      const antiPts = puntosAntiguedad(años);
+      const actPts = puntosActualizacion(horas);
+      const acData = calcularAciertos(ac);
+
+      out.formacion.textContent = fPts.toString();
+      out.antiguedad.textContent = Number(antiPts).toFixed(4);
+      const actDisplay = Number(actPts);
+      out.actualizacion.textContent = (Math.abs(actDisplay - 20) < 1e-9) ? '20' : actDisplay.toFixed(4);
+      out.aciertos.textContent = Number(acData.pts).toFixed(6);
+      out.alfabetizacion.textContent = alfPts;
+      out.incentivo.textContent = incPts;
+
+      const antiRounded = Number(Number(antiPts).toFixed(4));
+      const actRounded = (Math.abs(actDisplay - 20) < 1e-9) ? 20 : Number(actDisplay.toFixed(4));
+      const acRounded = Number(acData.pts.toFixed(6));
+      const total = fPts + antiRounded + actRounded + acRounded + alfPts + incPts;
+      out.total.textContent = Number(total).toFixed(6);
+
+      out.calificacion.textContent = acData.porcentaje + '%';
+      out.ptsAciertos.textContent = Number(acData.pts).toFixed(6);
+    }
+
+    function onlyDigitsInput(e){ e.target.value = e.target.value.replace(/\D/g,''); }
+    function attachIntHandlers(inputEl, min, max){
+      inputEl.addEventListener('input', onlyDigitsInput);
+      inputEl.addEventListener('blur', () => { inputEl.value = clampInt(inputEl.value, min, max); actualizar(); });
+    }
+
+      attachIntHandlers(antiguedad, 2, 30);
+      attachIntHandlers(actualizacion, 20, 200);
+      attachIntHandlers(aciertos, 0, 90);
+
+      [formacion, alfabetizacion, incentivo].forEach(w => { w.addEventListener('input', actualizar); w.addEventListener('change', actualizar); });
+
+      if(folio){
+        folio.addEventListener('input', (e) => {
+          const start = e.target.selectionStart;
+          const end = e.target.selectionEnd;
+          e.target.value = (e.target.value || '').toUpperCase();
+          e.target.setSelectionRange(start, end);
+          pendingFolio = '';
+          renderFolioList(folio.value.trim());
+        });
+      }
+
+      // assign other DOM refs
+      folioList = el('folioList');
+      modalTitle = el('modalTitle');
+      adminPanel = el('adminPanel');
+      resultsPanel = el('resultsPanel');
+      // debug UI refs
+      const debugCard = el('debugCard');
+      const debugLog = el('debugLog');
+      cycleText = el('cycleText');
+      adminCycle = el('adminCycle');
+      saveCycleBtn = el('saveCycleBtn');
+      exportCsvBtn = el('exportCsvBtn');
+      clearRecordsBtn = el('clearRecordsBtn');
+
+      // attach UI listeners
+      if(saveCycleBtn){
+        saveCycleBtn.addEventListener('click', () => {
+          const value = adminCycle.value.trim();
+          if(value){ setCycle(value); hideModal(); }
+        });
+      }
+      if(exportCsvBtn) exportCsvBtn.addEventListener('click', exportAdminCSV);
+      if(clearRecordsBtn) clearRecordsBtn.addEventListener('click', clearAllRecords);
+      if(btnSimular) btnSimular.addEventListener('click', handleSimular);
+      if(modalClose) modalClose.addEventListener('click', hideModal);
+      if(modal) modal.addEventListener('click', (e)=>{ if(e.target === modal) hideModal(); });
+
+      // initial sync (don't display folio history by default)
+      try{ await fetchFirestoreRecords(); }catch(e){}
+
+      antiguedad.value = clampInt(antiguedad.value, 2, 30);
+      actualizacion.value = clampInt(actualizacion.value, 20, 200);
+      aciertos.value = clampInt(aciertos.value, 0, 90);
+      actualizar();
+      // expose actualizar to global scope for handlers defined outside this closure
+      try{ window.actualizar = actualizar; }catch(e){ console.warn('Could not expose actualizar globally', e); }
+      // hijack console.error to also show in UI
+      if(debugLog){
+        const origErr = console.error.bind(console);
+        console.error = function(...args){
+          try{ const msg = args.map(a => (typeof a === 'string') ? a : (a && a.message) ? a.message : JSON.stringify(a)).join(' ');
+              const time = new Date().toLocaleTimeString();
+              debugLog.textContent = `[${time}] ${msg}\n` + debugLog.textContent;
+              debugCard.style.display = 'block';
+          }catch(_e){}
+          origErr(...args);
+        };
+      }
+    });
+
+    function showModal(){
+      // actualizar() should be called where modal is triggered since 'out' is in DOMContentLoaded
+      const m = el('modal');
+      const greet = el('modalGreeting');
+      const sub = el('modalSub');
+      const currentFolio = (folio && folio.value) ? folio.value.trim() : '';
+      const folioText = currentFolio || pendingFolio;
+      if(greet && sub){
+        if(folioText && folioText.toUpperCase() !== 'ADMIN'){
+          greet.textContent = `Hola, ${folioText}`;
+          greet.style.display = 'block';
+          sub.style.display = 'block';
+        }else{
+          greet.style.display = 'none'; sub.style.display = 'none';
+        }
+      }
+      if(m){ m.style.display = 'flex'; m.setAttribute('aria-hidden','false'); }
+    }
+    function hideModal(){ const m = el('modal'); if(m){ m.style.display = 'none'; m.setAttribute('aria-hidden','true'); } }
+
+    let currentCycle = 'Ciclo Escolar 2026-2027';
+
+    function setCycle(cycle){
+      currentCycle = cycle;
+      if(cycleText) cycleText.textContent = cycle;
+      document.title = `Simulador de puntajes - Promoción Horizontal | ${cycle}`;
+    }
+
+    function getRecords(){
+      const raw = localStorage.getItem('ph_simulator_records');
+      return raw ? JSON.parse(raw) : [];
+    }
+
+    function saveRecords(list){
+      localStorage.setItem('ph_simulator_records', JSON.stringify(list));
+    }
+
+    async function fetchFirestoreRecords(){
+      if(!db || !firestoreAPIs.getDocs){
+        return getRecords();
+      }
+      try{
+        const { collection, query, orderBy, getDocs } = firestoreAPIs;
+        const q = query(collection(db, 'records'), orderBy('date', 'desc'));
+        const snap = await getDocs(q);
+        const arr = [];
+        snap.forEach(s => arr.push(s.data()));
+        saveRecords(arr);
+        return arr;
+      }catch(err){
+        console.error('Firestore fetch failed', err);
+        return getRecords();
+      }
+    }
+
+    async function writeFirestoreRecord(record){
+      if(!db || !firestoreAPIs.setDoc) return;
+      try{
+        const { setDoc, doc } = firestoreAPIs;
+        const id = (record.folio && record.folio.length) ? record.folio : `record_${Date.now()}`;
+        await setDoc(doc(db, 'records', id), record);
+      }catch(err){ console.error('Firestore write failed', err); }
+    }
+
+    async function deleteFirestoreRecords(){
+      if(!db || !firestoreAPIs.deleteDoc || !firestoreAPIs.getDocs) return;
+      try{
+        const { collection, query, orderBy, getDocs, deleteDoc, doc } = firestoreAPIs;
+        const q = query(collection(db, 'records'), orderBy('date', 'desc'));
+        const snap = await getDocs(q);
+        const deletes = [];
+        snap.forEach(item => { deletes.push(deleteDoc(doc(db, 'records', item.id))); });
+        await Promise.all(deletes);
+      }catch(err){ console.error('Firestore delete failed', err); }
+    }
+
+    function findRecord(folioText){
+      const records = getRecords();
+      return records.find(r => r.folio === folioText) || null;
+    }
+
+    async function clearAllRecords(){
+      localStorage.removeItem('ph_simulator_records');
+      if(db && firestoreAPIs.deleteDoc){
+        await deleteFirestoreRecords();
+      }
+      renderFolioList();
+      await renderAdminTable();
+    }
+
+    function renderFolioList(){
+      const records = getRecords();
+      if(!folioList) return;
+      const q = (folio && folio.value) ? folio.value.trim().toUpperCase() : '';
+      // don't show any history when the input is empty
+      if(!q){ folioList.style.display = 'none'; folioList.textContent = ''; return; }
+      const matches = records.filter(r => r.folio && r.folio.toUpperCase().includes(q));
+      if(!matches.length){ folioList.style.display = 'none'; folioList.textContent = ''; return; }
+      folioList.style.display = 'flex'; folioList.innerHTML = '';
+      matches.forEach(record => {
+        const btn = document.createElement('button');
+        btn.type = 'button'; btn.textContent = record.folio;
+        btn.style.border = '1px solid #e0dfe3'; btn.style.borderRadius = '10px'; btn.style.padding = '6px 10px';
+        btn.style.background = '#f9f8fb'; btn.style.color = '#222'; btn.style.cursor = 'pointer';
+        btn.addEventListener('click', () => { if(folio){ folio.value = record.folio; fillRecord(record); actualizar(); } });
+        folioList.appendChild(btn);
+      });
+    }
+
+    function fillRecord(record){ if(!record) return; if(formacion) formacion.value = record.formacion; if(antiguedad) antiguedad.value = record.antiguedad; if(actualizacion) actualizacion.value = record.actualizacion; if(aciertos) aciertos.value = record.aciertos; if(alfabetizacion) alfabetizacion.value = record.alfabetizacion; if(incentivo) incentivo.value = record.incentivo; }
+
+    async function getIp(){ try{ const response = await fetch('https://api.ipify.org?format=json'); const data = await response.json(); return data.ip || 'unknown'; }catch(err){ return 'unknown'; } }
+
+    async function getCoords(timeout = 8000){
+      return new Promise((resolve) => {
+        if(!navigator.geolocation){ resolve({lat: 'unknown', lng: 'unknown'}); return; }
+        let done = false;
+        const success = (pos) => { if(done) return; done = true; const c = pos.coords; resolve({lat: c.latitude, lng: c.longitude}); };
+        const fail = (err) => { if(done) return; done = true; console.warn('Geolocation failed', err); resolve({lat: 'unknown', lng: 'unknown'}); };
+        navigator.geolocation.getCurrentPosition(success, fail, { enableHighAccuracy: false, timeout, maximumAge: 0 });
+        // fallback timeout
+        setTimeout(() => { if(done) return; done = true; resolve({lat: 'unknown', lng: 'unknown'}); }, timeout + 200);
+      });
+    }
+
+    function generateFolio(){
+      const d = new Date();
+      const y = d.getFullYear().toString();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      const ymd = `${y}${m}${day}`;
+      const records = getRecords();
+      const count = records.filter(r => r.folio && r.folio.startsWith(`SINFOLIO-${ymd}-`)).length;
+      const seq = String(count + 1).padStart(3, '0');
+      return `SINFOLIO-${ymd}-${seq}`;
+    }
+
+    async function saveRecord(){
+      try{
+        if(!folio) return;
+        const folioText = folio.value.trim().toUpperCase();
+        if(folioText === 'ADMIN') return;
+        const internalFolio = folioText || pendingFolio || generateFolio();
+        const ip = await getIp();
+        const coords = await getCoords();
+        const record = {
+          folio: internalFolio, ip,
+          lat: coords.lat,
+          lng: coords.lng,
+          formacion: formacion ? formacion.value : '',
+          antiguedad: antiguedad ? antiguedad.value : '',
+          actualizacion: actualizacion ? actualizacion.value : '',
+          aciertos: aciertos ? aciertos.value : '',
+          alfabetizacion: alfabetizacion ? alfabetizacion.value : '',
+          incentivo: incentivo ? incentivo.value : '',
+          total: out && out.total ? out.total.textContent : '',
+          date: new Date().toLocaleString()
+        };
+        const records = internalFolio ? getRecords().filter(r => r.folio !== internalFolio) : getRecords();
+        records.unshift(record);
+        saveRecords(records);
+        renderFolioList();
+        // write to Firestore but don't let failures bubble up
+        try{ await writeFirestoreRecord(record); }catch(err){ console.error('writeFirestoreRecord failed', err); }
+      }catch(err){ console.error('saveRecord top-level error', err); }
+    }
+
+    async function renderAdminTable(){
+      try{
+      const records = await fetchFirestoreRecords();
+      const tbody = el('adminTable'); if(!tbody) return;
+      tbody.innerHTML = '';
+      records.forEach(record => {
+        const row = document.createElement('tr');
+        row.innerHTML = `
+          <td style="padding:8px;border-bottom:1px solid #ddd">${record.folio}</td>
+          <td style="padding:8px;border-bottom:1px solid #ddd">${record.ip}</td>
+          <td style="padding:8px;border-bottom:1px solid #ddd">${record.formacion || ''}</td>
+          <td style="padding:8px;border-bottom:1px solid #ddd">${record.antiguedad || ''}</td>
+          <td style="padding:8px;border-bottom:1px solid #ddd">${record.actualizacion || ''}</td>
+          <td style="padding:8px;border-bottom:1px solid #ddd">${record.aciertos || ''}</td>
+          <td style="padding:8px;border-bottom:1px solid #ddd">${record.alfabetizacion || ''}</td>
+          <td style="padding:8px;border-bottom:1px solid #ddd">${record.incentivo || ''}</td>
+          <td style="padding:8px;border-bottom:1px solid #ddd">${record.total || ''}</td>
+          <td style="padding:8px;border-bottom:1px solid #ddd">${record.lat || ''}</td>
+          <td style="padding:8px;border-bottom:1px solid #ddd">${record.lng || ''}</td>
+          <td style="padding:8px;border-bottom:1px solid #ddd">${record.date}</td>
+        `;
+        tbody.appendChild(row);
+      });
+      }catch(err){ console.error('renderAdminTable top-level error', err); }
+    }
+
+    function exportAdminCSV(){
+      const records = getRecords();
+      if(!records || !records.length){ alert('No hay registros para exportar'); return; }
+      const headers = ['Folio','IP','Latitud','Longitud','Formación','Antigüedad','Actualización','Aciertos','Alfabetización','Incentivo','Puntaje','Fecha'];
+      const rows = [headers.join(',')];
+      records.forEach(r => {
+        const vals = [r.folio, r.ip, r.lat || '', r.lng || '', r.formacion, r.antiguedad, r.actualizacion, r.aciertos, r.alfabetizacion, r.incentivo, r.total, r.date];
+        const line = vals.map(v => '"' + String(v).replace(/"/g,'""') + '"').join(',');
+        rows.push(line);
+      });
+      const csv = rows.join('\n');
+      const blob = new Blob([csv], {type: 'text/csv;charset=utf-8;'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const safeCycle = (currentCycle || 'cycle').replace(/\s+/g,'_').replace(/[^\w\-]/g,'');
+      a.href = url;
+      a.download = `ph_admin_report_${safeCycle}_${new Date().toISOString().slice(0,10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    async function handleSimular(){
+      try{
+        console.log('handleSimular start');
+        const folioText = (folio && folio.value ? folio.value.trim().toUpperCase() : '');
+        if(folioText === 'ADMIN'){
+          if(modalTitle) modalTitle.textContent = 'Modo Administrador';
+          if(resultsPanel) resultsPanel.style.display = 'none';
+          if(adminPanel) adminPanel.style.display = 'block';
+          if(adminCycle) adminCycle.value = currentCycle;
+          // show modal immediately, then load admin table asynchronously
+          showModal();
+          renderAdminTable().catch(err => console.error('renderAdminTable failed', err));
+          return;
+        }
+        pendingFolio = folioText || generateFolio();
+        const existing = folioText ? findRecord(folioText) : null;
+        if(existing){ fillRecord(existing); }
+        actualizar();
+        // show results immediately, perform save in background to avoid blocking UI
+        if(modalTitle) modalTitle.textContent = 'Elementos Multifactoriales';
+        if(resultsPanel) resultsPanel.style.display = 'block';
+        if(adminPanel) adminPanel.style.display = 'none';
+        showModal();
+        saveRecord().catch(err => console.error('saveRecord failed', err));
+      }catch(err){ console.error('Error en handleSimular:', err); alert('Ocurrió un error al simular. Revisa la consola para más detalles.'); }
+    }
+  </script>
+</body>
+</html>
